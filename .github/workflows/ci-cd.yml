@@ -1,0 +1,71 @@
+
+name: CI-CD API
+
+'on':
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Instalar dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Executar testes
+        run: pytest -v
+
+      - name: Construir imagem Docker
+        run: docker build -t minha-api:local .
+
+      - name: Executar container
+        run: docker run -d --name api-test -p 8000:8000 minha-api:local
+
+      - name: Smoke test
+        run: |
+          for i in {1..15}; do
+            if curl --fail http://localhost:8000/health; then
+              echo "Smoke test aprovado!"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs api-test
+          exit 1
+
+      - name: Preparar nome da imagem
+        run: |
+          echo "IMAGE_NAME=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
+
+      - name: Login no GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publicar imagem no GHCR
+        run: |
+          docker tag minha-api:local $IMAGE_NAME:latest
+          docker push $IMAGE_NAME:latest
+
+      - name: Limpar container
+        if: always()
+        run: docker rm -f api-test || true
