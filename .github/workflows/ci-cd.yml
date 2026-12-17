@@ -64,8 +64,6 @@ jobs:
       - name: Publicar imagem no GHCR
         run: |
           docker tag minha-api:local $IMAGE_NAME:latest
+          docker tag minha-api:local $IMAGE_NAME:${{ github.sha }}
           docker push $IMAGE_NAME:latest
-
-      - name: Limpar container
-        if: always()
-        run: docker rm -f api-test || true
+          docker push $IMAGE_NAME:${{ github.sha }}
